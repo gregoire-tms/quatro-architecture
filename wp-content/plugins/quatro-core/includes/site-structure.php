@@ -6,6 +6,7 @@
  * 1. Accueil consacré aux news, anciennes pages Accueil et Actualités en brouillon.
  * 2. Page Agence publiée, menus « News · Projets · Agence · Contact »,
  *    URL des projets en /projets/.
+ * 3. Page Mentions légales (reprise de l’ancien site), lien dans le pied de page.
  *
  * @package Quatro_Core
  */
@@ -32,6 +33,13 @@ function quatro_update_site_structure(): void
             return;
         }
         update_option('quatro_site_structure_version', '2');
+    }
+
+    if ($version < 3) {
+        if (!quatro_site_structure_v3()) {
+            return;
+        }
+        update_option('quatro_site_structure_version', '3');
     }
 }
 add_action('admin_init', 'quatro_update_site_structure');
@@ -251,6 +259,34 @@ function quatro_site_structure_v2(): bool
 
     // Les projets passent de /realisations/ à /projets/.
     flush_rewrite_rules(false);
+
+    return true;
+}
+
+/** Version 3 : page Mentions légales, qui sert aussi de politique de confidentialité. */
+function quatro_site_structure_v3(): bool
+{
+    $page = get_page_by_path('mentions-legales', OBJECT, 'page');
+
+    if (!$page) {
+        $content_file = QUATRO_CORE_PATH . 'content/mentions-legales.html';
+        $page_id = wp_insert_post(wp_slash([
+            'post_type'    => 'page',
+            'post_status'  => 'publish',
+            'post_title'   => 'Mentions légales',
+            'post_name'    => 'mentions-legales',
+            'post_content' => is_readable($content_file) ? (string) file_get_contents($content_file) : '',
+        ]), true);
+        if (is_wp_error($page_id)) {
+            return false;
+        }
+    } else {
+        $page_id = (int) $page->ID;
+    }
+
+    if (!get_option('wp_page_for_privacy_policy')) {
+        update_option('wp_page_for_privacy_policy', $page_id);
+    }
 
     return true;
 }

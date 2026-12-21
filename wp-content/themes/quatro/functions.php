@@ -39,9 +39,56 @@ function quatro_theme_setup(): void
      * et projets qui devront être importés.
      */
     add_image_size('quatro-card', 900, 675, true);
-    add_image_size('quatro-project-large', 1920, 1280, false);
+    // Côté le plus long limité à 1920 px : les photos importées ne dépassent pas
+    // cette taille, WordPress n’a donc pas à en refaire une copie presque identique.
+    add_image_size('quatro-project-large', 1920, 1920, false);
 }
 add_action('after_setup_theme', 'quatro_theme_setup');
+
+/**
+ * Formats inutiles pour ce thème : on ne les génère pas, ce qui divise presque
+ * par deux le poids des photos sur le serveur.
+ */
+function quatro_skip_unused_image_sizes(array $sizes): array
+{
+    unset($sizes['medium_large'], $sizes['1536x1536'], $sizes['2048x2048']);
+
+    return $sizes;
+}
+add_filter('intermediate_image_sizes_advanced', 'quatro_skip_unused_image_sizes');
+
+/**
+ * Sépare le contenu d’un projet : le texte d’un côté, les galeries de l’autre
+ * (affichées en pleine largeur sous la fiche technique).
+ *
+ * @return array{text: string, gallery: string}
+ */
+function quatro_split_project_content(string $raw): array
+{
+    $text = '';
+    $gallery = '';
+
+    foreach (parse_blocks($raw) as $block) {
+        if ($block['blockName'] === 'core/gallery') {
+            $gallery .= serialize_block($block);
+        } else {
+            $text .= serialize_block($block);
+        }
+    }
+
+    $render = static function (string $markup): string {
+        if (trim($markup) === '') {
+            return '';
+        }
+
+        return trim(str_replace(']]>', ']]&gt;', apply_filters('the_content', $markup)));
+    };
+
+    return [
+        'text'    => $render($text),
+        'gallery' => $render($gallery),
+    ];
+}
 
 /**
  * Version d’un fichier du thème, d’après sa date de modification.

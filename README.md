@@ -24,11 +24,13 @@ Le type de contenu des projets garde sa clé technique `realisation` pour conser
 - Accueil consacré aux **News**, avec pagination.
 - Catalogue de **Projets** en grille décalée, sans filtres ni compteur.
 - Menu **Projets** déroulant : il liste automatiquement les typologies qui ont au moins un projet publié.
-- Fiches détaillées des projets et galeries d’images.
+- Fiches détaillées des projets : fiche technique (programme, maîtrise d’ouvrage, mission, surface, coût et durée des travaux, équipe) et galerie en pleine largeur, photos entières, agrandies au clic.
 - News gérées avec les articles WordPress, renommés **News** dans l’administration.
 - Page **Agence** : chiffres clés, historique, démarche et équipe, modifiables avec Gutenberg.
 - Pages éditoriales modifiables avec Gutenberg.
 - Contact direct par e-mail et téléphone, avec les adresses des trois agences.
+- Page **Mentions légales**, liée dans le pied de page.
+- Redirection des adresses de l’ancien site vers les nouvelles pages (voir « Reprise de l’ancien site »).
 
 ## Identité graphique
 
@@ -67,12 +69,45 @@ La page de slug `agence` utilise automatiquement le modèle **Agence**. Son cont
 1. Depuis le dossier `app/public` du site, récupérer le code avec `git pull --ff-only origin master`. Si Git signale des modifications locales, les conserver dans un commit avant de relancer la commande.
 2. Ouvrir **l’administration WordPress avec un compte administrateur**. Le plugin actif **QuAtro Core** applique alors, une seule fois, les mises à jour de structure qui manquent :
    - **Version 1** : accueil sur les derniers articles, anciennes pages **Accueil** et **Actualités** en brouillon, avec redirection de leurs anciens liens vers l’accueil.
+   - **Version 3** : page **Mentions légales** créée à partir de `content/mentions-legales.html` (les mentions « [à compléter] » attendent les informations de QuAtro) et déclarée comme page de confidentialité.
    - **Version 2** : page **Agence** publiée (créée si elle n’existe pas ; un contenu déjà rédigé n’est jamais remplacé), menus principal et de pied de page réordonnés en **News · Projets · Agence · Contact**, adresses des projets passées de `/realisations/` à `/projets/` et de `/realisation/…` à `/projet/…`.
 3. Actualiser le site.
 
 L’étape appliquée est enregistrée dans l’option `quatro_site_structure_version`. Les visites suivantes de l’administration ne réappliquent pas les réglages.
 
 Git transporte les fichiers. La connexion à l’administration déclenche la mise à jour de la base de données propre à chaque installation ; aucune base ni aucun média n’est transféré par `git pull`.
+
+## Reprise de l’ancien site
+
+Les contenus publics de l’ancien site sont repris automatiquement, en deux temps, avec les scripts de `migration/ancien-site/`.
+
+1. **Collecte** (Node.js 18 ou plus) : lit les 203 fiches projets, les 217 news et télécharge les photos **originales** (jusqu’à 4 600 px, environ 4 Go). Les fichiers déjà téléchargés sont conservés si l’on relance.
+
+   ```powershell
+   node migration\ancien-site\collecte.mjs "C:\chemin\vers\Export_ancien_site\site-public"
+   ```
+
+   Le dossier reçoit `projets.json`, `news.json` et `photos/`. Il sert aussi d’archive des photos de l’ancien site ; il n’est pas versionné.
+2. **Import** dans WordPress, avec WP-CLI (site démarré dans Local) :
+
+   ```powershell
+   wp eval-file migration/ancien-site/import.php "C:/chemin/vers/Export_ancien_site/site-public"
+   ```
+
+   Ajouter `projets` ou `news` pour n’importer que l’un des deux, `limit=5` pour un essai. Le script peut être relancé : projets, news et photos déjà importés sont retrouvés et mis à jour, jamais dupliqués. Attention : une relance remplace les textes et fiches techniques des projets importés par ceux de l’ancien site.
+
+Ce que fait l’import :
+
+- **Projets** publiés avec leur typologie, leurs spécialités, leur fiche technique et leurs photos (la première devient la couverture, les autres la galerie). Les photos sont réduites à 1920 px de côté. Les projets sont classés par année, ou à défaut par date de mise en ligne sur l’ancien site.
+- Les quatre pages de présentation des spécialités (Vertu Environnement, BIM, Patrimoine, Conception participative) deviennent la description des spécialités.
+- **News** publiées à leur date d’origine ; la première image devient l’image à la une, les suivantes une galerie.
+- L’avancement indiqué sur l’ancien site est gardé dans le champ technique `_quatro_old_status`, sans être affiché, en attendant que QuAtro décide d’afficher ou non le statut des projets.
+
+Pour ne pas alourdir le serveur, le thème ne génère pas les formats d’image `medium_large`, `1536x1536` et `2048x2048`.
+
+### Redirections
+
+Le plugin redirige (301) les adresses de l’ancien site qui n’existent plus : fiches `/realisation/…`, rubriques `/realisations/…`, pages `/pages/…`, `contact.php` et les photos `/content/…`. Elles serviront le jour où le nouveau site prendra le domaine `quatroarchitecture.fr` : les liens de Google et des partenaires mèneront à la bonne page.
 
 ## Environnement de test (InfinityFree)
 
@@ -97,6 +132,8 @@ Le client navigue sur un site de test hébergé gratuitement chez InfinityFree p
 - Après une modification des contenus (pages, projets, news, médias) : la même commande avec `-Complet`. La base du site de test est alors remplacée par celle de Local.
 - `-SansEnvoi` prépare le paquet dans un dossier temporaire sans rien envoyer.
 - `-SansNavigateur` envoie sans ouvrir le navigateur et affiche seulement l’adresse d’installation à ouvrir.
+
+L’envoi complet est **incrémental** : le script retient les fichiers déjà envoyés (`%APPDATA%\QuatroDeploy\envoyes.json`) et n’envoie ensuite que les fichiers nouveaux ou modifiés, plus la base de données. Les gros envois sont découpés en lots de 64 Mo ; la page d’installation les installe l’un après l’autre et enchaîne seule jusqu’à « Mise à jour terminée ». Si une installation a échoué ou si l’hébergement a été réinitialisé, relancer avec `-Complet -ToutRenvoyer`.
 
 ### Limites du site de test
 

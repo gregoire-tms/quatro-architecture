@@ -29,6 +29,12 @@ function quatro_get_realisation_meta_fields(): array
                 'livre'     => 'Livré',
             ],
         ],
+        '_quatro_program' => [
+            'label'       => 'Programme',
+            'type'        => 'textarea',
+            'placeholder' => "Exemple : Construction d’un groupe scolaire\n9 classes, un restaurant scolaire, une bibliothèque",
+            'wide'        => true,
+        ],
         '_quatro_client' => [
             'label'       => 'Maîtrise d’ouvrage',
             'type'        => 'text',
@@ -45,9 +51,14 @@ function quatro_get_realisation_meta_fields(): array
             'placeholder' => 'Exemple : 2 450 m²',
         ],
         '_quatro_budget' => [
-            'label'       => 'Budget',
+            'label'       => 'Coût des travaux',
             'type'        => 'text',
             'placeholder' => 'Exemple : 5,8 M€ HT',
+        ],
+        '_quatro_duration' => [
+            'label'       => 'Durée des travaux',
+            'type'        => 'text',
+            'placeholder' => 'Exemple : 14 mois',
         ],
         '_quatro_team' => [
             'label'       => 'Équipe et partenaires',

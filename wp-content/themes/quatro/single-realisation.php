@@ -25,10 +25,12 @@ while (have_posts()) :
         ['label' => 'Localisation', 'value' => $meta('_quatro_location')],
         ['label' => 'Année', 'value' => $meta('_quatro_year')],
         ['label' => 'Statut', 'value' => $status_labels[$meta('_quatro_status')] ?? ''],
+        ['label' => 'Programme', 'value' => $meta('_quatro_program'), 'multiline' => true],
         ['label' => 'Maîtrise d’ouvrage', 'value' => $meta('_quatro_client')],
         ['label' => 'Mission', 'value' => $meta('_quatro_mission')],
         ['label' => 'Surface', 'value' => $meta('_quatro_surface')],
-        ['label' => 'Budget', 'value' => $meta('_quatro_budget')],
+        ['label' => 'Coût des travaux', 'value' => $meta('_quatro_budget')],
+        ['label' => 'Durée des travaux', 'value' => $meta('_quatro_duration')],
         ['label' => 'Équipe', 'value' => $meta('_quatro_team'), 'multiline' => true],
     ], static fn(array $fact): bool => $fact['value'] !== '');
 
@@ -39,6 +41,13 @@ while (have_posts()) :
 
     $typologies = get_the_term_list(get_the_ID(), 'typologie', '', '<span aria-hidden="true"> · </span>');
     $photo_credit = $meta('_quatro_photo_credit');
+
+    // Les galeries sont affichées en pleine largeur sous le texte et la fiche technique.
+    $content = quatro_split_project_content(get_the_content());
+    $layout_class = $facts ? '' : ' project-layout--without-sidebar';
+    if ($content['text'] === '') {
+        $layout_class .= ' project-layout--facts-only';
+    }
     ?>
 
     <article <?php post_class('project'); ?>>
@@ -74,7 +83,8 @@ while (have_posts()) :
             </figure>
         <?php endif; ?>
 
-        <div class="project-layout container-wide<?php echo $facts ? '' : ' project-layout--without-sidebar'; ?>">
+        <?php if ($facts || $content['text'] !== '') : ?>
+        <div class="project-layout container-wide<?php echo esc_attr($layout_class); ?>">
 
             <?php if ($facts) : ?>
                 <aside class="project-information" aria-label="Informations du projet">
@@ -99,11 +109,20 @@ while (have_posts()) :
                 </aside>
             <?php endif; ?>
 
-            <div class="project-content entry-content">
-                <?php the_content(); ?>
-            </div>
+            <?php if ($content['text'] !== '') : ?>
+                <div class="project-content entry-content">
+                    <?php echo $content['text']; // phpcs:ignore WordPress.Security.EscapeOutput -- contenu filtré par the_content. ?>
+                </div>
+            <?php endif; ?>
 
         </div>
+        <?php endif; ?>
+
+        <?php if ($content['gallery'] !== '') : ?>
+            <section class="project-gallery container-wide" aria-label="Photos du projet">
+                <?php echo $content['gallery']; // phpcs:ignore WordPress.Security.EscapeOutput -- contenu filtré par the_content. ?>
+            </section>
+        <?php endif; ?>
 
         <nav class="post-navigation container-wide" aria-label="Autres projets">
             <div class="post-navigation__previous">

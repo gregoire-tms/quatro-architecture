@@ -544,6 +544,55 @@ select:focus-visible {
     text-underline-offset: 4px;
 }
 
+/* Fiche technique sans texte : les informations s’étalent sur la largeur. */
+
+.project-layout--facts-only {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.project-layout--facts-only .project-information {
+    position: static;
+}
+
+.project-layout--facts-only .project-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    column-gap: 48px;
+}
+
+/* Galerie d’un projet : pleine largeur, photos entières (sans recadrage). */
+
+.project-gallery {
+    margin-top: clamp(64px, 9vw, 140px);
+}
+
+.project-gallery .wp-block-gallery.has-nested-images {
+    display: block;
+    columns: 2;
+    column-gap: 16px;
+    margin: 0;
+}
+
+/* :not(#individual-image) : même poids que la règle de largeur de WordPress. */
+.project-gallery .wp-block-gallery.has-nested-images figure.wp-block-image:not(#individual-image) {
+    display: block;
+    width: 100%;
+    margin: 0 0 16px;
+    break-inside: avoid;
+}
+
+.project-gallery .wp-block-gallery.has-nested-images figure.wp-block-image img {
+    width: 100%;
+    height: auto;
+    background: var(--q-stone);
+}
+
+@media (max-width: 650px) {
+    .project-gallery .wp-block-gallery.has-nested-images {
+        columns: 1;
+    }
+}
+
 /* Navigation entre fiches */
 
 .post-navigation {

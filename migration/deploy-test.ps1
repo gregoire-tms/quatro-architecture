@@ -11,6 +11,11 @@
     -Reconfigurer : redemande les informations de l’hébergement.
     -SansEnvoi    : prépare le paquet dans un dossier temporaire sans rien envoyer.
     -SansNavigateur : envoie sans ouvrir le navigateur ; affiche seulement l’adresse d’installation.
+    -ToutRenvoyer : avec -Complet, renvoie tous les fichiers, même ceux déjà envoyés.
+
+    Envoi complet incrémental : le script retient les fichiers déjà envoyés
+    (%APPDATA%\QuatroDeploy\envoyes.json) et n’envoie ensuite que les nouveaux ou les
+    modifiés. La base de données est toujours renvoyée en entier.
 
     Les informations de l’hébergement sont enregistrées dans %APPDATA%\QuatroDeploy,
     hors du dépôt. Le mot de passe y est chiffré pour ce compte Windows (DPAPI).
@@ -18,6 +23,7 @@
     InfinityFree refuse les fichiers de plus de 10 Mo, et les fichiers PHP, JS ou HTML de
     plus de 1 Mo : le site est envoyé en morceaux de 8 Mo, réassemblés sur le serveur par
     une page d’installation à usage unique que le script ouvre dans le navigateur.
+    Les gros envois sont découpés en lots de 64 Mo, installés l’un après l’autre par cette page.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File migration\deploy-test.ps1 -Complet
@@ -28,6 +34,7 @@ param(
     [switch]$Reconfigurer,
     [switch]$SansEnvoi,
     [switch]$SansNavigateur,
+    [switch]$ToutRenvoyer,
     [string]$ConfigFile = (Join-Path $env:APPDATA 'QuatroDeploy\config.json')
 )
 
@@ -41,6 +48,8 @@ $PublicDir   = Split-Path -Parent $PSScriptRoot
 $SiteRootDir = Split-Path -Parent (Split-Path -Parent $PublicDir)
 $Mode        = if ($Complet) { 'complet' } else { 'code' }
 $PartSize    = 8MB
+$LotSize     = 64MB          # Données par lot : chaque lot s’installe en une requête courte.
+$SentFile    = Join-Path (Split-Path $ConfigFile) 'envoyes.json'
 $ScriptLimit = 1000KB        # InfinityFree : 1 Mo maximum pour les fichiers PHP, JS et HTML.
 $FileLimit   = 10MB - 64KB   # InfinityFree : 10 Mo maximum pour les autres fichiers.
 $Utf8NoBom   = New-Object System.Text.UTF8Encoding $false
@@ -301,31 +310,64 @@ RewriteRule . /index.php [L]
 # END WordPress
 '@
 
-function New-Package([string]$StageDir, $Files, $Generated) {
-    $zipFile = Join-Path $StageDir 'package.zip'
-    $archive = [System.IO.Compression.ZipFile]::Open($zipFile, [System.IO.Compression.ZipArchiveMode]::Create)
-    $items = New-Object System.Collections.Generic.List[object]
-    foreach ($item in $Files) { $items.Add($item) }
-    foreach ($item in $Generated) { $items.Add($item) }
-    try {
-        foreach ($item in $items) {
-            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                $archive, $item.Source, $item.Entry, [System.IO.Compression.CompressionLevel]::Optimal)
+# Formats déjà compressés : inutile de les recompresser.
+$StoredExtensions = @('.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif', '.woff', '.woff2', '.zip', '.gz', '.pdf', '.mp4', '.mp3')
+
+function New-Lots([string]$StageDir, $Items) {
+    # Regroupe les fichiers en lots d’environ $LotSize, une archive par lot.
+    $groups = New-Object System.Collections.Generic.List[object]
+    $current = New-Object System.Collections.Generic.List[object]
+    $size = 0
+    foreach ($item in $Items) {
+        $length = (Get-Item -LiteralPath $item.Source).Length
+        if ($current.Count -gt 0 -and $size + $length -gt $LotSize) {
+            $groups.Add($current)
+            $current = New-Object System.Collections.Generic.List[object]
+            $size = 0
         }
-    } finally {
-        $archive.Dispose()
+        $current.Add($item)
+        $size += $length
     }
-    return $zipFile
+    if ($current.Count -gt 0) { $groups.Add($current) }
+
+    $lots = New-Object System.Collections.Generic.List[object]
+    foreach ($group in $groups) {
+        $number = $lots.Count + 1
+        $zipFile = Join-Path $StageDir ('lot{0:D2}.zip' -f $number)
+        $archive = [System.IO.Compression.ZipFile]::Open($zipFile, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($item in $group) {
+                $level = if ([System.IO.Path]::GetExtension($item.Entry).ToLowerInvariant() -in $StoredExtensions) {
+                    [System.IO.Compression.CompressionLevel]::NoCompression
+                } else {
+                    [System.IO.Compression.CompressionLevel]::Optimal
+                }
+                [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $item.Source, $item.Entry, $level)
+            }
+        } finally {
+            $archive.Dispose()
+        }
+        $parts = @(Split-Package $zipFile (Join-Path $StageDir 'envoi') ('lot{0:D2}' -f $number))
+        $lots.Add([pscustomobject]@{
+            Number = $number
+            Files  = $group.Count
+            Size   = (Get-Item $zipFile).Length
+            Sha256 = (Get-FileHash $zipFile -Algorithm SHA256).Hash.ToLowerInvariant()
+            Parts  = $parts
+        })
+        Remove-Item $zipFile -Force
+    }
+    return $lots
 }
 
-function Split-Package([string]$ZipFile, [string]$OutDir) {
+function Split-Package([string]$ZipFile, [string]$OutDir, [string]$Prefix) {
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
     $parts = New-Object System.Collections.Generic.List[string]
     $buffer = New-Object byte[] 1MB
     $source = [System.IO.File]::OpenRead($ZipFile)
     try {
         while ($source.Position -lt $source.Length) {
-            $partPath = Join-Path $OutDir ('package.part{0:D3}' -f ($parts.Count + 1))
+            $partPath = Join-Path $OutDir ('{0}.part{1:D3}' -f $Prefix, ($parts.Count + 1))
             $target = [System.IO.File]::Create($partPath)
             try {
                 $written = 0
@@ -344,6 +386,34 @@ function Split-Package([string]$ZipFile, [string]$OutDir) {
         $source.Dispose()
     }
     return $parts
+}
+
+# ----------------------------------------------------------------------------
+# Fichiers déjà envoyés (envoi complet incrémental)
+# ----------------------------------------------------------------------------
+
+function Get-FileSignature([string]$Path) {
+    $info = Get-Item -LiteralPath $Path
+    return '{0}:{1}' -f $info.Length, $info.LastWriteTimeUtc.Ticks
+}
+
+function Read-SentFiles([string]$SiteUrl) {
+    $sent = @{}
+    if (Test-Path $SentFile) {
+        $data = Get-Content $SentFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($data.SiteUrl -eq $SiteUrl -and $data.Files) {
+            foreach ($property in $data.Files.PSObject.Properties) { $sent[$property.Name] = [string]$property.Value }
+        }
+    }
+    return $sent
+}
+
+function Save-SentFiles([string]$SiteUrl, [hashtable]$Sent) {
+    $files = [ordered]@{}
+    foreach ($name in ($Sent.Keys | Sort-Object)) { $files[$name] = $Sent[$name] }
+    $data = [ordered]@{ SiteUrl = $SiteUrl; Updated = (Get-Date).ToString('s'); Files = $files }
+    New-Item -ItemType Directory -Force -Path (Split-Path $SentFile) | Out-Null
+    [System.IO.File]::WriteAllText($SentFile, ($data | ConvertTo-Json -Depth 3), $Utf8NoBom)
 }
 
 # ----------------------------------------------------------------------------
@@ -418,15 +488,35 @@ try {
     foreach ($entry in $package.Skipped) {
         Write-Host "  Ignoré (trop lourd pour InfinityFree) : $entry" -ForegroundColor DarkYellow
     }
-    $zipFile = New-Package $stage $package.Files $generated
-    $sha256 = (Get-FileHash $zipFile -Algorithm SHA256).Hash.ToLowerInvariant()
-    $parts = @(Split-Package $zipFile (Join-Path $stage 'envoi'))
-    Write-Host ('  {0} fichiers, {1:N1} Mo compressés, {2} morceau(x)' -f $package.Files.Count, ((Get-Item $zipFile).Length / 1MB), $parts.Count)
+
+    # Envoi complet : seuls les fichiers nouveaux ou modifiés depuis le dernier envoi partent.
+    $sent = @{}
+    $newlySent = @{}
+    $items = New-Object System.Collections.Generic.List[object]
+    if ($Mode -eq 'complet' -and -not $ToutRenvoyer) { $sent = Read-SentFiles $config.SiteUrl }
+    $unchanged = 0
+    foreach ($item in $package.Files) {
+        $signature = Get-FileSignature $item.Source
+        if ($sent.ContainsKey($item.Entry) -and $sent[$item.Entry] -eq $signature) {
+            $unchanged++
+            continue
+        }
+        $items.Add($item)
+        $newlySent[$item.Entry] = $signature
+    }
+    if ($unchanged -gt 0) { Write-Host "  $unchanged fichiers inchangés depuis le dernier envoi : ils ne sont pas renvoyés." }
+    foreach ($item in $generated) { $items.Add($item) }
+
+    $lots = @(New-Lots $stage $items)
+    $parts = @($lots | ForEach-Object { $_.Parts })
+    $totalSize = ($lots | Measure-Object -Property Size -Sum).Sum
+    Write-Host ('  {0} fichiers à envoyer, {1:N1} Mo, {2} lot(s), {3} morceau(x)' -f $items.Count, ($totalSize / 1MB), $lots.Count, $parts.Count)
 
     $key = New-RandomString 40 'abcdefghijklmnopqrstuvwxyz0123456789'
     $installer = Get-Content (Join-Path $PSScriptRoot 'quatro-install.php.tpl') -Raw -Encoding UTF8
     $installer = $installer.Replace('{{KEY_HASH}}', (Get-Sha256Hex $key)).Replace('{{MODE}}', $Mode)
-    $installer = $installer.Replace('{{PARTS}}', [string]$parts.Count).Replace('{{SHA256}}', $sha256)
+    $lotsPhp = '[' + (($lots | ForEach-Object { "[{0}, '{1}']" -f $_.Parts.Count, $_.Sha256 }) -join ', ') + ']'
+    $installer = $installer.Replace('{{LOTS}}', $lotsPhp)
     $installerFile = Join-Path $stage 'envoi\quatro-install.php'
     [System.IO.File]::WriteAllText($installerFile, $installer, $Utf8NoBom)
     $installUrl = $config.SiteUrl + '/quatro-install.php?key=' + $key
@@ -453,9 +543,16 @@ try {
     Write-Host "  Page d’installation"
     Send-File $config $curlConfigFile $installerFile ($config.WebRoot + '/quatro-install.php')
 
+    if ($Mode -eq 'complet') {
+        # Mémorisé dès la fin de l’envoi. Si l’installation échoue ensuite, relancer avec -ToutRenvoyer.
+        foreach ($name in $newlySent.Keys) { $sent[$name] = $newlySent[$name] }
+        Save-SentFiles $config.SiteUrl $sent
+    }
+
     Write-Step 'Installation sur le serveur'
     if ($SansNavigateur) {
-        Write-Host "  Ouvre cette adresse dans un navigateur (valable 2 heures) pour terminer l’installation :"
+        Write-Host "  Ouvre cette adresse dans un navigateur (valable 2 heures) pour terminer l’installation."
+        Write-Host "  S’il y a plusieurs lots, la page les enchaîne seule jusqu’à « Mise à jour terminée » :"
         Write-Host "  $installUrl"
         return
     }

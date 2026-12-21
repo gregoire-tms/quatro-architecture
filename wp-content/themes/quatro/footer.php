@@ -65,6 +65,15 @@ $quatro_offices = [
                 ?>
             </nav>
 
+        <?php else : ?>
+            <?php $legal = get_page_by_path('mentions-legales'); ?>
+            <?php if ($legal && get_post_status($legal) === 'publish') : ?>
+                <nav aria-label="Navigation du pied de page">
+                    <ul class="site-footer__navigation">
+                        <li><a href="<?php echo esc_url(get_permalink($legal)); ?>">Mentions légales</a></li>
+                    </ul>
+                </nav>
+            <?php endif; ?>
         <?php endif; ?>
 
     </div>

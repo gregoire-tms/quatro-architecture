@@ -16,6 +16,7 @@ require_once QUATRO_CORE_PATH . 'includes/taxonomies.php';
 require_once QUATRO_CORE_PATH . 'includes/meta-fields.php';
 require_once QUATRO_CORE_PATH . 'includes/contact.php';
 require_once QUATRO_CORE_PATH . 'includes/site-structure.php';
+require_once QUATRO_CORE_PATH . 'includes/redirects.php';
 
 /**
  * À l’activation, enregistre les contenus puis régénère les URL.
