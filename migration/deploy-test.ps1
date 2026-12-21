@@ -422,10 +422,14 @@ function Save-SentFiles([string]$SiteUrl, [hashtable]$Sent) {
 
 function Send-File($Config, [string]$CurlConfigFile, [string]$LocalPath, [string]$RemotePath) {
     $url = 'ftp://' + $Config.FtpHost + '/' + $RemotePath
+    $attempt = 0
 
     while ($true) {
+        $attempt++
         $arguments = @('-sS', '--fail', '--ftp-create-dirs', '--connect-timeout', '30', '--retry', '2', '-K', $CurlConfigFile, '-T', $LocalPath, $url)
-        if ($script:UseTls) { $arguments = @('--ssl-reqd') + $arguments }
+        # TLS 1.2 : avec TLS 1.3, le curl de Windows (Schannel) ferme mal la connexion de données
+        # et le serveur d’InfinityFree refuse les fichiers de quelques dizaines de Ko (« 451 Transfer aborted »).
+        if ($script:UseTls) { $arguments = @('--ssl-reqd', '--tls-max', '1.2') + $arguments }
 
         $previous = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
@@ -444,6 +448,13 @@ function Send-File($Config, [string]$CurlConfigFile, [string]$LocalPath, [string
             continue
         }
         if ($code -eq 67) { Stop-Deploy 'Identifiant ou mot de passe FTP refusé. Relance avec -Reconfigurer.' }
+        # Erreurs passagères du serveur FTP (transfert interrompu, « 451 », connexion coupée) : on réessaie.
+        if ($code -in @(7, 18, 25, 28, 52, 55, 56) -and $attempt -lt 5) {
+            $wait = 15 * $attempt
+            Write-Host ("  Envoi interrompu par le serveur (curl, code {0}), nouvel essai dans {1} s…" -f $code, $wait) -ForegroundColor DarkYellow
+            Start-Sleep -Seconds $wait
+            continue
+        }
         Stop-Deploy ("Envoi de $RemotePath impossible (curl, code $code) : " + (($messages | Out-String).Trim()))
     }
 }
