@@ -397,8 +397,13 @@ function Get-FileSignature([string]$Path) {
     return '{0}:{1}' -f $info.Length, $info.LastWriteTimeUtc.Ticks
 }
 
+function New-PathTable {
+    # Sensible à la casse, comme le serveur Linux : « Bichat.jpg » et « BiChat.jpg » sont deux fichiers.
+    return New-Object System.Collections.Hashtable ([System.StringComparer]::Ordinal)
+}
+
 function Read-SentFiles([string]$SiteUrl) {
-    $sent = @{}
+    $sent = New-PathTable
     if (Test-Path $SentFile) {
         $data = Get-Content $SentFile -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($data.SiteUrl -eq $SiteUrl -and $data.Files) {
@@ -501,8 +506,8 @@ try {
     }
 
     # Envoi complet : seuls les fichiers nouveaux ou modifiés depuis le dernier envoi partent.
-    $sent = @{}
-    $newlySent = @{}
+    $sent = New-PathTable
+    $newlySent = New-PathTable
     $items = New-Object System.Collections.Generic.List[object]
     if ($Mode -eq 'complet' -and -not $ToutRenvoyer) { $sent = Read-SentFiles $config.SiteUrl }
     $unchanged = 0
@@ -557,7 +562,13 @@ try {
     if ($Mode -eq 'complet') {
         # Mémorisé dès la fin de l’envoi. Si l’installation échoue ensuite, relancer avec -ToutRenvoyer.
         foreach ($name in $newlySent.Keys) { $sent[$name] = $newlySent[$name] }
-        Save-SentFiles $config.SiteUrl $sent
+        # Seuls les fichiers encore présents en local sont retenus (un fichier renommé ne laisse
+        # pas d’entrée orpheline, qui pourrait ne différer de la nouvelle que par la casse).
+        $kept = New-PathTable
+        foreach ($item in $package.Files) {
+            if ($sent.ContainsKey($item.Entry)) { $kept[$item.Entry] = $sent[$item.Entry] }
+        }
+        Save-SentFiles $config.SiteUrl $kept
     }
 
     Write-Step 'Installation sur le serveur'

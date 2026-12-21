@@ -58,6 +58,11 @@ function quatro_import_text(string $text): string
 
 function quatro_import_paragraph(string $text): string
 {
+    // Une adresse seule devient un lien vers l'article.
+    if (preg_match('~^https?://(?:www\.)?([^/\s]+)\S*$~', trim($text), $m)) {
+        $html = '<a href="' . esc_url(trim($text)) . '">Lire l’article sur ' . esc_html($m[1]) . '</a>';
+        return "<!-- wp:paragraph -->\n<p>$html</p>\n<!-- /wp:paragraph -->";
+    }
     $html = implode('<br>', array_map('esc_html', explode("\n", quatro_import_text($text))));
     return "<!-- wp:paragraph -->\n<p>$html</p>\n<!-- /wp:paragraph -->";
 }
@@ -83,6 +88,9 @@ function quatro_import_gallery_block(array $ids, bool $crop = false): string
 /** Retrouve ou importe une photo ; renvoie l'ID de la pièce jointe, ou 0. */
 function quatro_import_photo(string $source, string $key, string $name, int $parent, string $alt): int
 {
+    // L'hébergeur du site de test (InfinityFree) refuse toute adresse contenant « chat » en
+    // minuscules (Bichat, château…) : la majuscule suffit à passer.
+    $name = str_replace('chat', 'Chat', $name);
     static $known = null;
     if ($known === null) {
         global $wpdb;
@@ -389,6 +397,14 @@ function quatro_import_news(array $news, string $dir, int $limit): void
             'para-195' => ['École élémentaire', 'Lardy (91)', 'APS en cours'],
             'para-193' => ['Crèche de 40 berceaux et SAF', 'Quincy-sous-Sénart (91)', 'ACT en cours'],
             'para-186' => ['Lauréat !', 'Construction de la tribune de rugby du stade Léon-Bonvoisin', 'Vincennes (94)', 'Équipe : QuAtro Architecture, Combiosol, Laurent Strangolino, Eurocerce, J2DAO'],
+            // Articles du Berry républicain dont l'ancien site n'affichait que l'adresse.
+            'para-157' => ['Dans la presse : les travaux du groupe scolaire Tunnel-Château en cinq points', 'Vierzon (18)', 'Vue de l’extension qui doit voir le jour au centre des bâtiments existants, rue de la Poterie. © QuAtro Architecture', 'https://www.leberry.fr/vierzon-18100/actualites/les-travaux-du-groupe-scolaire-tunnel-chateau-de-vierzon-en-cinq-points_13600259/'],
+            'para-148' => ['Dans la presse : projet îlot Brunet-Rollinat, l’architecte s’explique', 'Vierzon (18)', 'https://www.leberry.fr/vierzon/travaux-urbanisme/2019/02/08/projet-ilot-brunet-rollinat-l-architecte-s-explique_13130470.html'],
+        ];
+        // Adresses sans « chat » en minuscules, refusées par l'hébergeur du site de test.
+        $slugs = [
+            'para-157' => 'dans-la-presse-les-travaux-du-groupe-scolaire-tunnel-en-cinq-points',
+            'para-152' => 'appel-doffre-remporte-renovation-extension-groupe-scolaire-tunnel-vierzon',
         ];
         $texts = $fixes[$item['id']] ?? [];
         $source_blocks = isset($fixes[$item['id']]) ? [] : $item['blocks'];
@@ -411,7 +427,7 @@ function quatro_import_news(array $news, string $dir, int $limit): void
             'post_type'    => 'post',
             'post_status'  => 'publish',
             'post_title'   => $title,
-            'post_name'    => sanitize_title($title),
+            'post_name'    => $slugs[$item['id']] ?? sanitize_title($title),
             'post_date'    => $item['date'] . ' 09:00:00',
             'post_content' => '',
             'post_author'  => 1,

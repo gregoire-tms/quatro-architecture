@@ -140,6 +140,8 @@ L’envoi complet est **incrémental** : le script retient les fichiers déjà e
 - Il n’est pas indexé par les moteurs de recherche.
 - Les identifiants de l’administration sont ceux du site local.
 - L’éditeur de blocs n’y fonctionne pas : InfinityFree refuse quelques fichiers JavaScript de WordPress de plus de 1 Mo. Les contenus se modifient dans Local, puis s’envoient avec `-Complet`.
+- Le pare-feu d’InfinityFree renvoie une erreur 403 pour toute adresse contenant « chat » en minuscules (Bichat, château, achat…). L’import nomme donc ces photos avec une majuscule (« biChat ») et donne aux news concernées une adresse sans ce mot. Une adresse de page saisie à la main doit éviter « chat ».
+- L’envoi FTP passe en TLS 1.2 : avec TLS 1.3, le curl de Windows provoque des refus « 451 » sur les fichiers de quelques dizaines de Ko.
 
 ## Versionnement et sauvegardes
 
