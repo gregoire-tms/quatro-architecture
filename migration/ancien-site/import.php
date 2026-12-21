@@ -2,9 +2,11 @@
 /**
  * Import du contenu de l'ancien site (collecté par collecte.mjs) dans WordPress.
  *
- *   wp eval-file migration/ancien-site/import.php <dossier> [projets] [news] [limit=N]
+ *   wp eval-file migration/ancien-site/import.php <dossier> [projets] [news] [limit=N] [from=N] [to=N]
  *
- * Sans « projets » ni « news », importe les deux. Le script peut être relancé :
+ * Sans « projets » ni « news », importe les deux. from et to (exclu) limitent l'import
+ * à une tranche de la liste, pour lancer plusieurs imports en parallèle sur des tranches
+ * distinctes : la réduction des photos est longue. Le script peut être relancé :
  * les projets sont retrouvés par leur ancienne URL, les news par leur ancre et les
  * photos par leur nom de fichier d'origine. Une photo n'est donc jamais importée deux fois.
  *
@@ -30,9 +32,11 @@ if ($dir === '' || !is_file("$dir/projets.json")) {
 }
 $options = array_slice($args, 1);
 $limit = 0;
+$from = 0;
+$to = 0;
 foreach ($options as $option) {
-    if (preg_match('/^limit=(\d+)$/', $option, $m)) {
-        $limit = (int) $m[1];
+    if (preg_match('/^(limit|from|to)=(\d+)$/', $option, $m)) {
+        ${$m[1]} = (int) $m[2];
     }
 }
 $do_projects = in_array('projets', $options, true) || !in_array('news', $options, true);
@@ -378,8 +382,17 @@ function quatro_import_news(array $news, string $dir, int $limit): void
         }
         $count++;
 
-        $texts = [];
-        foreach ($item['blocks'] as $block) {
+        // Quelques news de l'ancien site collent plusieurs lignes sans séparation : texte rétabli à la main.
+        $fixes = [
+            'para-214' => ['Réhabilitation extension d’une crèche de 35 berceaux et CCAS', 'L’Isle-Adam (95)', 'Dossier PRO en cours'],
+            'para-213' => ['Tribune du stade Gaston-Arbouin', 'Troyes (10)', 'Maquette en cours'],
+            'para-195' => ['École élémentaire', 'Lardy (91)', 'APS en cours'],
+            'para-193' => ['Crèche de 40 berceaux et SAF', 'Quincy-sous-Sénart (91)', 'ACT en cours'],
+            'para-186' => ['Lauréat !', 'Construction de la tribune de rugby du stade Léon-Bonvoisin', 'Vincennes (94)', 'Équipe : QuAtro Architecture, Combiosol, Laurent Strangolino, Eurocerce, J2DAO'],
+        ];
+        $texts = $fixes[$item['id']] ?? [];
+        $source_blocks = isset($fixes[$item['id']]) ? [] : $item['blocks'];
+        foreach ($source_blocks as $block) {
             if ($block['type'] !== 'text') {
                 continue;
             }
@@ -450,10 +463,12 @@ function quatro_import_news(array $news, string $dir, int $limit): void
 /* ---------------------------------------------------------------- Lancement */
 
 if ($do_projects) {
-    quatro_import_projects(json_decode(file_get_contents("$dir/projets.json"), true), $dir, $limit);
+    $projects = json_decode(file_get_contents("$dir/projets.json"), true);
+    quatro_import_projects(array_slice($projects, $from, $to ? $to - $from : null, true), $dir, $limit);
 }
 if ($do_news && is_file("$dir/news.json")) {
-    quatro_import_news(json_decode(file_get_contents("$dir/news.json"), true), $dir, $limit);
+    $news = json_decode(file_get_contents("$dir/news.json"), true);
+    quatro_import_news(array_slice($news, $from, $to ? $to - $from : null, true), $dir, $limit);
 }
 
 wp_defer_term_counting(false);
